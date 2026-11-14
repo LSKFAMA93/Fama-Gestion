@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fama-Gestion</string>
+    <string name="title_activity_main">Fama-Gestion</string>
+    <string name="package_name">com.famagestion.app</string>
+    <string name="custom_url_scheme">com.famagestion.app</string>
+</resources>

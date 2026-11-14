@@ -1,0 +1,6 @@
+{
+  "appId": "com.famagestion.app",
+  "appName": "Fama-Gestion",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}

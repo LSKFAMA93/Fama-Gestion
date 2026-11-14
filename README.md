@@ -30,13 +30,37 @@ npm run lint
 npm run build
 ```
 
-## Publication et installation sur téléphone
+## Publication et installation sur téléphone Android
 
-Chaque push sur `main` lance le workflow GitHub Actions `.github/workflows/deploy.yml`. Dans les paramètres du dépôt, sélectionnez **Settings → Pages → Build and deployment → Source: GitHub Actions**. Une fois le workflow terminé, l'application est publiée à l'adresse :
+### Option 1 : Installer l'application native Android (fichier APK)
+
+L'application est configurée avec **Capacitor** pour générer un fichier `.apk` installable directement sur n'importe quel smartphone Android :
+
+1. **Via GitHub Actions (Automatique, sans rien installer sur votre PC)** :
+   - À chaque `git push` sur `main` (ou manuellement dans l'onglet **Actions** → **Build Android APK** → **Run workflow**), GitHub compile automatiquement votre APK.
+   - Rendez-vous sur la page GitHub du projet, cliquez sur l'onglet **Actions**, puis sur le dernier build terminé.
+   - En bas de page dans **Artifacts**, téléchargez l'archive **Fama-Gestion-Android-APK** contenant le fichier `app-debug.apk`.
+   - Transférez l'APK sur votre téléphone (ou téléchargez-le directement depuis le navigateur de votre téléphone).
+   - Touchez le fichier `.apk` pour l'installer (si Android vous le demande, autorisez l'installation depuis cette source dans les paramètres de sécurité).
+
+2. **Via Android Studio (en local)** :
+   ```sh
+   npm run build:android
+   npm run cap:open
+   ```
+   Dans Android Studio : Menu **Build** → **Build Bundle(s) / APK(s)** → **Build APK(s)**.
+
+---
+
+### Option 2 : Installation web PWA directe (sans fichier APK)
+
+Chaque push sur `main` lance également le workflow `.github/workflows/deploy.yml` qui publie le site sur GitHub Pages :
 
 <https://lskfama93.github.io/Fama-Gestion/>
 
-Ouvrez cette adresse sur le téléphone après la publication. Sur Android, utilisez le menu du navigateur puis **Installer l'application** ou **Ajouter à l'écran d'accueil**. Sur iPhone/iPad, ouvrez le site dans Safari, touchez **Partager**, puis **Sur l'écran d'accueil**. Après le premier chargement, l'interface et ses ressources statiques restent disponibles hors ligne ; les données personnelles restent dans le stockage local du téléphone. Aucun fichier APK n'est fourni.
+Ouvrez cette adresse sur votre téléphone :
+- **Sur Android (Chrome)** : touchez les 3 points en haut à droite, puis sélectionnez **Installer l'application** ou **Ajouter à l'écran d'accueil**.
+- **Sur iPhone / iPad (Safari)** : touchez l'icône **Partager**, puis **Sur l'écran d'accueil**.
 
 ## Stockage et confidentialité
 
