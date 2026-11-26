@@ -31,40 +31,10 @@ function addMonthToDate(value) {
   return `${monthKey(date)}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function toXof(euros) {
-  return Math.round(euros * XOF_PER_EUR)
-}
-
-function dateInMonthOffset(monthOffset, requestedDay) {
-  const date = new Date()
-  date.setDate(1)
-  date.setMonth(date.getMonth() + monthOffset)
-  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
-  const day = Math.min(requestedDay, lastDay, monthOffset === 0 ? new Date().getDate() : lastDay)
-  return `${monthKey(date)}-${String(day).padStart(2, '0')}`
-}
-
 function makeInitialData() {
-  const transactions = Array.from({ length: 6 }, (_, index) => {
-    const monthOffset = index - 5
-    return [
-      { id: `sample-${index}-salary`, label: 'Salaire mensuel', category: 'Salaire', type: 'income', amount: toXof(2850), date: dateInMonthOffset(monthOffset, 2) },
-      { id: `sample-${index}-rent`, label: 'Loyer appartement', category: 'Logement', type: 'expense', amount: toXof(890), date: dateInMonthOffset(monthOffset, 3) },
-      { id: `sample-${index}-food`, label: 'Courses du mois', category: 'Courses', type: 'expense', amount: toXof(126 + index * 4), date: dateInMonthOffset(monthOffset, 5) },
-      { id: `sample-${index}-transport`, label: 'Abonnement transport', category: 'Transport', type: 'expense', amount: toXof(76), date: dateInMonthOffset(monthOffset, 6) },
-      { id: `sample-${index}-saving`, label: 'Épargne automatique', category: 'Épargne', type: 'savings', amount: toXof(250), date: dateInMonthOffset(monthOffset, 7) },
-      { id: `sample-${index}-bills`, label: 'Facture énergie', category: 'Factures', type: 'expense', amount: toXof(94 + index * 2), date: dateInMonthOffset(monthOffset, 8) },
-      { id: `sample-${index}-leisure`, label: 'Restaurant', category: 'Loisirs', type: 'expense', amount: toXof(42), date: dateInMonthOffset(monthOffset, 10) },
-      { id: `sample-${index}-bonus`, label: index === 5 ? 'Prime exceptionnelle' : 'Remboursement mutuelle', category: index === 5 ? 'Salaire' : 'Autre', type: 'income', amount: toXof(index === 5 ? 300 : 45), date: dateInMonthOffset(monthOffset, 12) },
-    ]
-  }).flat()
-
   return {
-    transactions,
-    goals: [
-      { id: 'g1', name: 'Voyage au Japon', target: toXof(4500), saved: toXof(2150), monthly: toXof(250), dueDate: dateOffset(240) },
-      { id: 'g2', name: 'Apport immobilier', target: toXof(25000), saved: toXof(7800), monthly: toXof(400), dueDate: dateOffset(900) },
-    ],
+    transactions: [],
+    goals: [],
     loans: [],
   }
 }
@@ -74,7 +44,13 @@ function loadData() {
     const saved = window.localStorage.getItem(STORAGE_KEY)
     if (saved) {
       const parsed = JSON.parse(saved)
-      if (Array.isArray(parsed.transactions) && Array.isArray(parsed.goals)) return { ...parsed, loans: Array.isArray(parsed.loans) ? parsed.loans : [] }
+      if (Array.isArray(parsed.transactions) && Array.isArray(parsed.goals)) {
+        return {
+          transactions: parsed.transactions.filter((item) => !String(item.id ?? '').startsWith('sample-')),
+          goals: parsed.goals.filter((goal) => !['g1', 'g2'].includes(goal.id)),
+          loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+        }
+      }
     }
     const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY)
     if (legacy) {
@@ -117,9 +93,9 @@ function App() {
   const [month, setMonth] = useState(monthKey())
   const [theme, setTheme] = useState('light')
   const [transactionModal, setTransactionModal] = useState(null)
-  const [goalModal, setGoalModal] = useState(false)
+  const [goalModal, setGoalModal] = useState(null)
   const [fundGoal, setFundGoal] = useState(null)
-  const [loanModal, setLoanModal] = useState(false)
+  const [loanModal, setLoanModal] = useState(null)
   const [repaymentLoan, setRepaymentLoan] = useState(null)
   const [installPrompt, setInstallPrompt] = useState(null)
   const [installHelp, setInstallHelp] = useState(false)
@@ -199,15 +175,21 @@ function App() {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const target = Number(formData.get('target'))
+    const goal = {
+      id: goalModal?.id ?? crypto.randomUUID(),
+      name: formData.get('name').trim(),
+      target,
+      saved: Number(formData.get('saved')) || 0,
+      monthly: Number(formData.get('monthly')) || 0,
+      dueDate: formData.get('dueDate'),
+    }
     setData((current) => ({
       ...current,
-      goals: [...current.goals, {
-        id: crypto.randomUUID(), name: formData.get('name').trim(), target,
-        saved: Number(formData.get('saved')) || 0, monthly: Number(formData.get('monthly')) || 0,
-        dueDate: formData.get('dueDate'),
-      }],
+      goals: goalModal?.id
+        ? current.goals.map((item) => item.id === goal.id ? goal : item)
+        : [...current.goals, goal],
     }))
-    setGoalModal(false)
+    setGoalModal(null)
   }
 
   function saveLoan(event) {
@@ -215,24 +197,33 @@ function App() {
     const formData = new FormData(event.currentTarget)
     const principal = Number(formData.get('principal'))
     const loan = {
-      id: crypto.randomUUID(),
+      id: loanModal?.id ?? crypto.randomUUID(),
       lender: formData.get('lender').trim(),
       purpose: formData.get('purpose').trim(),
       principal,
-      remaining: formData.get('remaining') === '' ? principal : Math.min(principal, Math.max(0, Number(formData.get('remaining')))),
+      remaining: formData.get('remaining') === ''
+        ? (loanModal?.id ? loanModal.remaining : principal)
+        : Math.min(principal, Math.max(0, Number(formData.get('remaining')))),
       monthlyPayment: Number(formData.get('monthlyPayment')),
       nextPaymentDate: formData.get('nextPaymentDate'),
       dueDate: formData.get('dueDate'),
     }
-    setData((current) => ({
-      ...current,
-      loans: [loan, ...current.loans],
-      transactions: [{
-        id: crypto.randomUUID(), label: `Emprunt reçu · ${loan.lender}`, category: 'Crédits',
-        type: 'income', amount: loan.principal, date: dateOffset(0),
-      }, ...current.transactions],
-    }))
-    setLoanModal(false)
+    setData((current) => {
+      const isEditing = Boolean(loanModal?.id)
+      return {
+        ...current,
+        loans: isEditing
+          ? current.loans.map((item) => item.id === loan.id ? loan : item)
+          : [loan, ...current.loans],
+        transactions: isEditing
+          ? current.transactions
+          : [{
+              id: crypto.randomUUID(), label: `Emprunt reçu · ${loan.lender}`, category: 'Crédits',
+              type: 'income', amount: loan.principal, date: dateOffset(0),
+            }, ...current.transactions],
+      }
+    })
+    setLoanModal(null)
   }
 
   function saveLoanRepayment(event) {
@@ -290,6 +281,22 @@ function App() {
     setData((current) => ({ ...current, transactions: current.transactions.filter((item) => item.id !== id) }))
   }
 
+  function openGoal(goal = null) {
+    setGoalModal(goal ?? {})
+  }
+
+  function deleteGoal(id) {
+    setData((current) => ({ ...current, goals: current.goals.filter((item) => item.id !== id) }))
+  }
+
+  function openLoan(loan = null) {
+    setLoanModal(loan ?? {})
+  }
+
+  function deleteLoan(id) {
+    setData((current) => ({ ...current, loans: current.loans.filter((item) => item.id !== id) }))
+  }
+
   function openTransaction(item = null) {
     setTransactionModal(item ?? { type: 'expense', date: new Date().toISOString().slice(0, 10) })
   }
@@ -340,7 +347,7 @@ function App() {
         <div className="page-wrap">
           <section className="page-heading">
             <div><p className="eyebrow">{page === 'loans' ? 'SUIVI PERSONNEL DES DETTES' : 'VOTRE SANTÉ FINANCIÈRE'}</p><h1>{page === 'dashboard' ? 'Mon budget' : page === 'transactions' ? 'Mes transactions' : page === 'projects' ? 'Mes projets' : 'Mes emprunts'}</h1><p className="heading-subtitle">{page === 'dashboard' ? 'Voici où vous en êtes pour ' : page === 'transactions' ? 'Retrouvez et gérez tous vos mouvements.' : page === 'projects' ? 'Chaque petit pas vous rapproche de vos envies.' : 'Les montants restants et les prochaines échéances.'}{page === 'dashboard' && <span className="capitalize">{formatMonth(month)}</span>}</p></div>
-            {page === 'loans' ? <button className="primary-button" onClick={() => setLoanModal(true)}><span>＋</span> Déclarer un emprunt</button> : <button className="primary-button" onClick={() => openTransaction()}><span>＋</span> Nouvelle transaction</button>}
+            {page === 'loans' ? <button className="primary-button" onClick={() => openLoan()}><span>＋</span> Déclarer un emprunt</button> : <button className="primary-button" onClick={() => openTransaction()}><span>＋</span> Nouvelle transaction</button>}
           </section>
 
           {(page === 'dashboard' || page === 'transactions') && <section className="kpi-grid" aria-label="Indicateurs clés">
@@ -357,14 +364,14 @@ function App() {
             </section>
             <section className="lower-grid">
               <article className="panel recent-panel"><div className="panel-heading"><div><h2>Activité récente</h2><p>Vos derniers mouvements</p></div><button className="text-button" onClick={() => setPage('transactions')}>Tout voir <span>→</span></button></div><TransactionTable items={filteredTransactions.slice(0, 5)} onEdit={openTransaction} onDelete={deleteTransaction} /></article>
-              <article className="panel goals-panel"><div className="panel-heading"><div><h2>Projets en cours</h2><p>Les objectifs qui vous tiennent à cœur</p></div><button className="icon-button" onClick={() => setGoalModal(true)} aria-label="Ajouter un objectif" title="Ajouter un objectif">＋</button></div><GoalList goals={data.goals.slice(0, 2)} onAdd={addToGoal} /></article>
+              <article className="panel goals-panel"><div className="panel-heading"><div><h2>Projets en cours</h2><p>Les objectifs qui vous tiennent à cœur</p></div><button className="icon-button" onClick={() => openGoal()} aria-label="Ajouter un objectif" title="Ajouter un objectif">＋</button></div><GoalList goals={data.goals.slice(0, 2)} onAdd={addToGoal} onEdit={openGoal} onDelete={deleteGoal} /></article>
             </section>
           </>}
 
           {page === 'transactions' && <section className="panel transactions-panel"><div className="panel-heading transaction-tools"><div><h2>Historique</h2><p>{filteredTransactions.length} mouvement{filteredTransactions.length > 1 ? 's' : ''} en {filterPeriod === 'year' ? month.slice(0, 4) : formatMonth(month)}</p></div><div className="filters"><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher…" /></label><select aria-label="Filtrer par période" value={filterPeriod} onChange={(event) => setFilterPeriod(event.target.value)}><option value="month">Ce mois</option><option value="year">Cette année</option></select><select aria-label="Filtrer par type" value={filterType} onChange={(event) => setFilterType(event.target.value)}><option value="all">Tous les types</option><option value="income">Revenus</option><option value="expense">Dépenses</option><option value="savings">Épargne</option></select><select aria-label="Filtrer par catégorie" value={filterCategory} onChange={(event) => setFilterCategory(event.target.value)}><option value="all">Toutes catégories</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></div></div><TransactionTable items={filteredTransactions} onEdit={openTransaction} onDelete={deleteTransaction} /></section>}
 
-          {page === 'projects' && <section className="projects-section"><div className="projects-intro"><span className="project-sparkle">✳</span><div><h2>Construisez la suite</h2><p>Un objectif à la fois, à votre rythme.</p></div><button className="secondary-button" onClick={() => setGoalModal(true)}>＋ Ajouter un projet</button></div><GoalList goals={data.goals} onAdd={addToGoal} expanded /></section>}
-          {page === 'loans' && <LoansView loans={data.loans ?? []} onAdd={() => setLoanModal(true)} onRepay={(id) => setRepaymentLoan(id)} />}
+          {page === 'projects' && <section className="projects-section"><div className="projects-intro"><span className="project-sparkle">✳</span><div><h2>Construisez la suite</h2><p>Un objectif à la fois, à votre rythme.</p></div><button className="secondary-button" onClick={() => openGoal()}>＋ Ajouter un projet</button></div><GoalList goals={data.goals} onAdd={addToGoal} onEdit={openGoal} onDelete={deleteGoal} expanded /></section>}
+          {page === 'loans' && <LoansView loans={data.loans ?? []} onAdd={() => openLoan()} onEdit={openLoan} onDelete={deleteLoan} onRepay={(id) => setRepaymentLoan(id)} />}
           <footer className="page-footer"><span>Fama-Gestion</span><span>Vos finances, en toute simplicité.</span><span>100 % privé · Stocké sur votre appareil</span></footer>
         </div>
       </main>
@@ -376,20 +383,20 @@ function App() {
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setTransactionModal(null)}>Annuler</button><button className="primary-button" type="submit">{transactionModal.id ? 'Enregistrer' : 'Ajouter'}</button></div>
       </form></Modal>}
 
-      {goalModal && <Modal title="Créer un projet" onClose={() => setGoalModal(false)}><form className="modal-form" onSubmit={saveGoal}>
-        <label>Nom du projet<input name="name" required maxLength="60" placeholder="Ex. Week-end à Lisbonne" autoFocus /></label>
-        <div className="form-row"><label>Montant cible (FCFA)<input name="target" type="number" min="1" step="1" required placeholder="500 000" /></label><label>Déjà épargné (FCFA)<input name="saved" type="number" min="0" step="1" defaultValue="0" /></label></div>
-        <div className="form-row"><label>Versement mensuel (FCFA)<input name="monthly" type="number" min="0" step="1" required placeholder="20 000" /></label><label>Échéance souhaitée<input name="dueDate" type="date" required /></label></div>
-        <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setGoalModal(false)}>Annuler</button><button className="primary-button" type="submit">Créer le projet</button></div>
+      {goalModal && <Modal title={goalModal.id ? 'Modifier le projet' : 'Créer un projet'} onClose={() => setGoalModal(null)}><form className="modal-form" onSubmit={saveGoal}>
+        <label>Nom du projet<input name="name" required maxLength="60" placeholder="Ex. Week-end à Lisbonne" defaultValue={goalModal.name ?? ''} autoFocus /></label>
+        <div className="form-row"><label>Montant cible (FCFA)<input name="target" type="number" min="1" step="1" required placeholder="500 000" defaultValue={goalModal.target ?? ''} /></label><label>Déjà épargné (FCFA)<input name="saved" type="number" min="0" step="1" defaultValue={goalModal.saved ?? 0} /></label></div>
+        <div className="form-row"><label>Versement mensuel (FCFA)<input name="monthly" type="number" min="0" step="1" required placeholder="20 000" defaultValue={goalModal.monthly ?? ''} /></label><label>Échéance souhaitée<input name="dueDate" type="date" required defaultValue={goalModal.dueDate ?? ''} /></label></div>
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setGoalModal(null)}>Annuler</button><button className="primary-button" type="submit">{goalModal.id ? 'Enregistrer' : 'Créer le projet'}</button></div>
       </form></Modal>}
 
-      {loanModal && <Modal title="Déclarer un emprunt" onClose={() => setLoanModal(false)}><form className="modal-form" onSubmit={saveLoan}>
-        <label>Créancier<input name="lender" required maxLength="70" placeholder="Ex. Banque, proche" autoFocus /></label>
-        <label>Objet de l’emprunt<input name="purpose" required maxLength="70" placeholder="Ex. Travaux, équipement" /></label>
-        <div className="form-row"><label>Montant emprunté (FCFA)<input name="principal" type="number" min="1" step="1" required placeholder="500 000" /></label><label>Capital restant dû (FCFA)<input name="remaining" type="number" min="0" step="1" placeholder="Laisser vide si identique" /></label></div>
-        <label>Mensualité prévue (FCFA)<input name="monthlyPayment" type="number" min="1" step="1" required placeholder="50 000" /></label>
-        <div className="form-row"><label>Prochaine échéance<input name="nextPaymentDate" type="date" required defaultValue={dateOffset(30)} /></label><label>Échéance finale prévue<input name="dueDate" type="date" required defaultValue={dateOffset(365)} /></label></div>
-        <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setLoanModal(false)}>Annuler</button><button className="primary-button" type="submit">Enregistrer l’emprunt</button></div>
+      {loanModal && <Modal title={loanModal.id ? 'Modifier l’emprunt' : 'Déclarer un emprunt'} onClose={() => setLoanModal(null)}><form className="modal-form" onSubmit={saveLoan}>
+        <label>Créancier<input name="lender" required maxLength="70" placeholder="Ex. Banque, proche" defaultValue={loanModal.lender ?? ''} autoFocus /></label>
+        <label>Objet de l’emprunt<input name="purpose" required maxLength="70" placeholder="Ex. Travaux, équipement" defaultValue={loanModal.purpose ?? ''} /></label>
+        <div className="form-row"><label>Montant emprunté (FCFA)<input name="principal" type="number" min="1" step="1" required placeholder="500 000" defaultValue={loanModal.principal ?? ''} /></label><label>Capital restant dû (FCFA)<input name="remaining" type="number" min="0" step="1" defaultValue={loanModal.id ? loanModal.remaining : ''} placeholder={loanModal.id ? '' : 'Laisser vide si identique'} /></label></div>
+        <label>Mensualité prévue (FCFA)<input name="monthlyPayment" type="number" min="1" step="1" required placeholder="50 000" defaultValue={loanModal.monthlyPayment ?? ''} /></label>
+        <div className="form-row"><label>Prochaine échéance<input name="nextPaymentDate" type="date" required defaultValue={loanModal.nextPaymentDate ?? dateOffset(30)} /></label><label>Échéance finale prévue<input name="dueDate" type="date" required defaultValue={loanModal.dueDate ?? dateOffset(365)} /></label></div>
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setLoanModal(null)}>Annuler</button><button className="primary-button" type="submit">{loanModal.id ? 'Enregistrer' : 'Enregistrer l’emprunt'}</button></div>
       </form></Modal>}
 
       {repaymentLoan && <Modal title="Enregistrer un remboursement" onClose={() => setRepaymentLoan(null)}><form className="modal-form" onSubmit={saveLoanRepayment}>
@@ -418,7 +425,7 @@ function TransactionTable({ items, onEdit, onDelete }) {
   return <div className="table-scroll"><table><thead><tr><th>TRANSACTION</th><th>CATÉGORIE</th><th>DATE</th><th className="amount-heading">MONTANT</th><th aria-label="Actions" /></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><span className={`transaction-type-icon ${item.type}`}>{item.type === 'income' ? '↙' : item.type === 'savings' ? '✳' : '↗'}</span><strong className="transaction-name">{item.label}</strong></td><td><span className={`category-tag ${item.category.toLowerCase().replaceAll('é', 'e')}`}>{item.category}</span></td><td className="date-cell">{formatDate(item.date)}</td><td className={`amount-cell ${item.type}`}>{item.type === 'income' ? '+' : '−'}{currency.format(item.amount)}</td><td><div className="row-actions"><button title="Modifier" aria-label={`Modifier ${item.label}`} onClick={() => onEdit(item)}>↗</button><button title="Supprimer" aria-label={`Supprimer ${item.label}`} onClick={() => onDelete(item.id)}>×</button></div></td></tr>)}</tbody></table></div>
 }
 
-function LoansView({ loans, onAdd, onRepay }) {
+function LoansView({ loans, onAdd, onEdit, onDelete, onRepay }) {
   const activeLoans = loans.filter((loan) => loan.remaining > 0)
   const totalBorrowed = loans.reduce((total, loan) => total + loan.principal, 0)
   const totalRemaining = activeLoans.reduce((total, loan) => total + loan.remaining, 0)
@@ -442,19 +449,20 @@ function LoansView({ loans, onAdd, onRepay }) {
         <div className="loan-card-meta"><span>{progress} % remboursé</span><span>{currency.format(loan.monthlyPayment)} / mois</span></div>
         <div className="loan-dates"><span>Prochaine échéance <strong>{loan.remaining > 0 ? formatDate(loan.nextPaymentDate) : 'Terminée'}</strong></span><span>Fin prévue <strong>{formatDate(loan.dueDate)}</strong></span></div>
         {loan.remaining > 0 && <button className="loan-pay-button" onClick={() => onRepay(loan.id)}>＋ Enregistrer un remboursement</button>}
+        <div className="entity-actions"><button type="button" onClick={() => onEdit(loan)}>Modifier</button><button type="button" className="delete-action" onClick={() => onDelete(loan.id)}>Supprimer</button></div>
       </article>
     })}</div> : <div className="panel loan-empty"><span className="loan-icon">↻</span><strong>Aucun emprunt déclaré</strong><p>Ajoutez vos crédits personnels pour suivre les sommes restantes et les dates de remboursement.</p><button className="primary-button" onClick={onAdd}>＋ Déclarer un emprunt</button></div>}
     <p className="loans-disclaimer">Suivi personnel uniquement. Les montants et échéances sont renseignés par vos soins ; vérifiez-les auprès de votre créancier.</p>
   </section>
 }
 
-function GoalList({ goals, onAdd, expanded = false }) {
+function GoalList({ goals, onAdd, onEdit, onDelete, expanded = false }) {
   if (!goals.length) return <div className="empty-state"><span>◎</span><strong>Aucun projet pour le moment</strong><p>Créez un objectif pour commencer à planifier.</p></div>
   return <div className={expanded ? 'goal-list expanded' : 'goal-list'}>{goals.map((goal, index) => {
     const progress = Math.min(100, Math.round(goal.saved / goal.target * 100))
     const remaining = Math.max(0, goal.target - goal.saved)
     const monthsLeft = goal.monthly > 0 ? Math.ceil(remaining / goal.monthly) : null
-    return <article className={`goal-item goal-${index % 2}`} key={goal.id}><div className="goal-top"><span className="goal-icon">{index % 2 ? '⌂' : '✳'}</span><div className="goal-title"><strong>{goal.name}</strong><small>Date souhaitée · {formatDate(goal.dueDate)}</small></div><button className="icon-button add-fund" onClick={() => onAdd(goal.id)} title="Ajouter un fonds" aria-label={`Ajouter un fonds pour ${goal.name}`}>＋</button></div><div className="goal-amounts"><strong>{currency.format(goal.saved)} <small>épargnés</small></strong><span>sur {currency.format(goal.target)}{goal.monthly > 0 && ` · ${currency.format(goal.monthly)}/mois`}</span></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><div className="goal-bottom"><span>{progress} % atteint</span><span>{remaining === 0 ? 'Objectif atteint' : monthsLeft ? `Atteinte estimée · ${formatMonthOffset(monthsLeft)}` : 'Définissez un versement mensuel'}</span></div></article>
+    return <article className={`goal-item goal-${index % 2}`} key={goal.id}><div className="goal-top"><span className="goal-icon">{index % 2 ? '⌂' : '✳'}</span><div className="goal-title"><strong>{goal.name}</strong><small>Date souhaitée · {formatDate(goal.dueDate)}</small></div><button className="icon-button add-fund" onClick={() => onAdd(goal.id)} title="Ajouter un fonds" aria-label={`Ajouter un fonds pour ${goal.name}`}>＋</button></div><div className="goal-amounts"><strong>{currency.format(goal.saved)} <small>épargnés</small></strong><span>sur {currency.format(goal.target)}{goal.monthly > 0 && ` · ${currency.format(goal.monthly)}/mois`}</span></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><div className="goal-bottom"><span>{progress} % atteint</span><span>{remaining === 0 ? 'Objectif atteint' : monthsLeft ? `Atteinte estimée · ${formatMonthOffset(monthsLeft)}` : 'Définissez un versement mensuel'}</span></div><div className="entity-actions"><button type="button" onClick={() => onEdit(goal)}>Modifier</button><button type="button" className="delete-action" onClick={() => onDelete(goal.id)}>Supprimer</button></div></article>
   })}</div>
 }
 
