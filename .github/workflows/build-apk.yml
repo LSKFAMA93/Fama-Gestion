@@ -37,6 +37,8 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Sync Capacitor Android
         run: npx cap sync android
@@ -55,3 +57,15 @@ jobs:
           name: Fama-Gestion-Android-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Copy APK for Release
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Fama-Gestion.apk
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Fama-Gestion Android (Dernier APK)
+          body: Dernière version Android de Fama-Gestion (100 % manuel, chiffré AES-256).
+          files: Fama-Gestion.apk
+          make_latest: true

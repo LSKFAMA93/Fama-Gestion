@@ -64,7 +64,7 @@ export function forecastBalance30Days(
     )
 
   const totalMonthlyEnvelopes = data.envelopes.reduce((sum, env) => sum + env.monthlyLimit, 0)
-  let dailyVariableExpense = 0
+  let dailyVariableExpense: number
   if (totalMonthlyEnvelopes > 0) {
     dailyVariableExpense = Math.round(totalMonthlyEnvelopes / 30)
   } else {

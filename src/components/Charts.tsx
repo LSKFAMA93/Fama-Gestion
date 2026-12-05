@@ -26,7 +26,7 @@ ChartJS.register(
 
 const CHART_COLORS = ['#8057e8', '#e3b857', '#56a98a', '#ec806b', '#64a2b8']
 
-export function getExpenseGroups(transactions: Transaction[]): Array<[string, number]> {
+function getExpenseGroups(transactions: Transaction[]): Array<[string, number]> {
   const grouped = transactions
     .filter((item) => item.type === 'expense')
     .reduce<Record<string, number>>((result, item) => {
