@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useFinanceData } from './hooks/useFinanceData'
+import { useHashNavigation } from './hooks/useHashNavigation'
+import { usePwaInstall } from './hooks/usePwaInstall'
 import { addMonthToDate, dateOffset, formatCurrency, monthKey, todayIso } from './lib/defaults'
 import { recordHabit } from './lib/categorization'
 import { computeLocalAlerts } from './lib/alerts'
@@ -22,11 +24,6 @@ const RecurringView = lazy(() => import('./components/RecurringView').then((m) =
 const InsightsView = lazy(() => import('./components/InsightsView').then((m) => ({ default: m.InsightsView })))
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })))
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
-}
-
 function formatMonth(value: string): string {
   return new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(
     new Date(`${value}-02T12:00:00`),
@@ -36,7 +33,7 @@ function formatMonth(value: string): string {
 export function App() {
   const { data, isLoading, updateData, resetAllData } = useFinanceData()
   const [unlocked, setUnlocked] = useState(false)
-  const [page, setPage] = useState<'dashboard' | 'transactions' | 'envelopes' | 'recurring' | 'insights' | 'projects' | 'loans'>('dashboard')
+  const [page, setPage] = useHashNavigation()
   const recurringCheckedRef = useRef(false)
   const [month, setMonth] = useState(monthKey())
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
@@ -49,40 +46,12 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [toast, setToast] = useState('')
 
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [installHelp, setInstallHelp] = useState(false)
-  const [isInstalled, setIsInstalled] = useState(
-    () =>
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true,
-  )
+  const { isInstalled, installHelp, setInstallHelp, handleInstallApp } = usePwaInstall()
 
   const [filterType, setFilterType] = useState('all')
   const [filterCategory, setFilterCategory] = useState('all')
   const [filterPeriod, setFilterPeriod] = useState('month')
   const [query, setQuery] = useState('')
-
-  useEffect(() => {
-    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
-        .catch(() => {})
-    }
-    const handleInstallPrompt = (event: Event) => {
-      event.preventDefault()
-      setInstallPrompt(event as BeforeInstallPromptEvent)
-    }
-    const handleInstalled = () => {
-      setIsInstalled(true)
-      setInstallPrompt(null)
-    }
-    window.addEventListener('beforeinstallprompt', handleInstallPrompt)
-    window.addEventListener('appinstalled', handleInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
-      window.removeEventListener('appinstalled', handleInstalled)
-    }
-  }, [])
 
   useEffect(() => {
     if (!toast) return
@@ -412,17 +381,6 @@ export function App() {
     }))
   }
 
-  async function installApp() {
-    if (!installPrompt) {
-      setInstallHelp(true)
-      return
-    }
-    await installPrompt.prompt()
-    const choice = await installPrompt.userChoice
-    setInstallPrompt(null)
-    if (choice.outcome === 'accepted') setIsInstalled(true)
-  }
-
   const initials = (data.profile.firstName || 'MP').slice(0, 2).toUpperCase()
 
   return (
@@ -535,7 +493,7 @@ export function App() {
               <button
                 className="install-button touch-target"
                 type="button"
-                onClick={installApp}
+                onClick={handleInstallApp}
                 title="Installer Fama-Gestion"
                 aria-label="Installer Fama-Gestion"
               >

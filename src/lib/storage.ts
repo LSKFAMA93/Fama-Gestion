@@ -27,6 +27,13 @@ interface PinAuthRecord {
   salt: string
 }
 
+let sessionPinSecret: string | null = null
+
+async function getVaultSecret(): Promise<string> {
+  const deviceSecret = await getOrCreateDeviceSecret()
+  return sessionPinSecret ? `${deviceSecret}:${sessionPinSecret}` : deviceSecret
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
@@ -226,7 +233,7 @@ export async function loadAppData(): Promise<AppData> {
 }
 
 export async function saveAppData(data: AppData): Promise<void> {
-  const secret = await getOrCreateDeviceSecret()
+  const secret = await getVaultSecret()
   const encrypted = await encryptJson(data, secret)
   await idbSet(STORE_VAULT, KEY_APP_DATA, encrypted)
 }
@@ -234,9 +241,11 @@ export async function saveAppData(data: AppData): Promise<void> {
 export async function setPinCode(pin: string): Promise<void> {
   const record = await hashPin(pin)
   await idbSet(STORE_META, KEY_PIN_AUTH, record)
+  sessionPinSecret = pin
 }
 
 export async function clearPinCode(): Promise<void> {
+  sessionPinSecret = null
   const db = await openDatabase()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_META, 'readwrite')
@@ -255,7 +264,11 @@ export async function clearPinCode(): Promise<void> {
 export async function checkPinCode(pin: string): Promise<boolean> {
   const record = await idbGet<PinAuthRecord>(STORE_META, KEY_PIN_AUTH)
   if (!record) return true
-  return verifyPin(pin, record.hash, record.salt)
+  const valid = await verifyPin(pin, record.hash, record.salt)
+  if (valid) {
+    sessionPinSecret = pin
+  }
+  return valid
 }
 
 export async function hasPinConfigured(): Promise<boolean> {
@@ -264,6 +277,7 @@ export async function hasPinConfigured(): Promise<boolean> {
 }
 
 export async function wipeAllData(): Promise<void> {
+  sessionPinSecret = null
   await idbClearAll()
   if (typeof window !== 'undefined' && window.localStorage) {
     window.localStorage.removeItem(LEGACY_STORAGE_V2)
