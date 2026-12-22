@@ -1,5 +1,6 @@
-import type { AppData, BudgetEnvelope, Transaction } from '../types/finance'
+import type { AppData, BudgetEnvelope, CurrencyCode, Transaction } from '../types/finance'
 import { monthKey } from './defaults'
+import { computeTotalBalance, roundCurrency, sumExpensesByCategory } from './finance'
 
 export interface EnvelopeStatus {
   envelope: BudgetEnvelope
@@ -12,22 +13,13 @@ export function computeEnvelopeStatuses(
   envelopes: BudgetEnvelope[],
   transactions: Transaction[],
   month: string,
+  currency: CurrencyCode = 'XOF',
 ): EnvelopeStatus[] {
-  const spentByCategory: Record<string, number> = {}
-  for (const tx of transactions) {
-    if (!tx.date.startsWith(month) || tx.type !== 'expense') continue
-    if (tx.splits?.length) {
-      for (const split of tx.splits) {
-        spentByCategory[split.category] = (spentByCategory[split.category] ?? 0) + split.amount
-      }
-    } else {
-      spentByCategory[tx.category] = (spentByCategory[tx.category] ?? 0) + tx.amount
-    }
-  }
+  const spentByCategory = sumExpensesByCategory(transactions, month, currency)
 
   return envelopes.map((envelope) => {
     const spent = spentByCategory[envelope.category] ?? 0
-    const remaining = envelope.monthlyLimit - spent
+    const remaining = roundCurrency(envelope.monthlyLimit - spent, currency)
     const percent = envelope.monthlyLimit > 0 ? Math.round((spent / envelope.monthlyLimit) * 100) : 0
     return { envelope, spent, remaining, percent }
   })
@@ -55,13 +47,7 @@ export function forecastBalance30Days(
     referenceDate.getMonth(),
     referenceDate.getDate(),
   )
-  const initialBalanceTotal = data.accounts.reduce((sum, acc) => sum + acc.initialBalance, 0)
-  let runningBalance =
-    initialBalanceTotal +
-    data.transactions.reduce(
-      (sum, tx) => sum + (tx.type === 'income' ? tx.amount : -tx.amount),
-      0,
-    )
+  let runningBalance = computeTotalBalance(data.accounts, data.transactions, data.profile.currency)
 
   const totalMonthlyEnvelopes = data.envelopes.reduce((sum, env) => sum + env.monthlyLimit, 0)
   let dailyVariableExpense: number

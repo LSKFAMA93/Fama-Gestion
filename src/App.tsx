@@ -5,6 +5,13 @@ import { usePwaInstall } from './hooks/usePwaInstall'
 import { addMonthToDate, dateOffset, formatCurrency, monthKey, todayIso } from './lib/defaults'
 import { recordHabit } from './lib/categorization'
 import { computeLocalAlerts } from './lib/alerts'
+import {
+  computeAccountInitialBalanceTotal,
+  computePeriodTotals,
+  computeTotalBalance,
+  roundCurrency,
+  sanitizeAmount,
+} from './lib/finance'
 import { applyDueRecurringItems } from './lib/recurring'
 import { AlertsBanner } from './components/AlertsBanner'
 import { BalanceChart, CategoryChart, CategoryLegend } from './components/Charts'
@@ -80,16 +87,12 @@ export function App() {
 
   const totals = useMemo(
     () =>
-      monthTransactions.reduce(
-        (result, item) => {
-          if (item.type === 'income') result.income += item.amount
-          else if (item.type === 'savings') result.savings += item.amount
-          else result.expenses += item.amount
-          return result
-        },
-        { income: 0, expenses: 0, savings: 0 },
+      computePeriodTotals(
+        data?.transactions ?? [],
+        month,
+        data?.profile.currency ?? 'XOF',
       ),
-    [monthTransactions],
+    [data?.transactions, month, data?.profile.currency],
   )
 
   if (isLoading || !data) {
@@ -126,10 +129,8 @@ export function App() {
 
   const currency = data.profile.currency
   const alerts = computeLocalAlerts(data, month)
-  const initialBalanceTotal = data.accounts.reduce((sum, acc) => sum + acc.initialBalance, 0)
-  const balance =
-    initialBalanceTotal +
-    data.transactions.reduce((total, item) => total + (item.type === 'income' ? item.amount : -item.amount), 0)
+  const initialBalanceTotal = computeAccountInitialBalanceTotal(data.accounts, currency)
+  const balance = computeTotalBalance(data.accounts, data.transactions, currency)
 
   const filteredTransactions = data.transactions
     .filter((item) => item.date.startsWith(filterPeriod === 'year' ? month.slice(0, 4) : month))
@@ -218,16 +219,19 @@ export function App() {
 
   async function saveContribution(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const amount = Number(new FormData(event.currentTarget).get('amount'))
-    if (!Number.isFinite(amount) || amount <= 0 || !fundGoal) return
+    const amount = sanitizeAmount(new FormData(event.currentTarget).get('amount'), currency)
+    if (amount <= 0 || !fundGoal) return
     await updateData((current) => {
       const goal = current.goals.find((item) => item.id === fundGoal)
-      const contribution = Math.min(amount, Math.max(0, (goal?.target ?? 0) - (goal?.saved ?? 0)))
-      if (!goal || contribution === 0) return current
+      const remaining = roundCurrency(Math.max(0, (goal?.target ?? 0) - (goal?.saved ?? 0)), currency)
+      const contribution = roundCurrency(Math.min(amount, remaining), currency)
+      if (!goal || contribution <= 0) return current
       return {
         ...current,
         goals: current.goals.map((item) =>
-          item.id === fundGoal ? { ...item, saved: item.saved + contribution } : item,
+          item.id === fundGoal
+            ? { ...item, saved: roundCurrency(item.saved + contribution, currency) }
+            : item,
         ),
         transactions: [
           {
@@ -250,7 +254,8 @@ export function App() {
   async function saveLoan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
-    const principal = Number(formData.get('principal'))
+    const principal = sanitizeAmount(formData.get('principal'), currency)
+    if (principal <= 0) return
     const rawRemaining = String(formData.get('remaining') ?? '')
     const loan: Loan = {
       id: loanModal?.id ?? crypto.randomUUID(),
@@ -260,10 +265,10 @@ export function App() {
       remaining:
         rawRemaining === ''
           ? loanModal?.id
-            ? (loanModal.remaining ?? principal)
+            ? roundCurrency(loanModal.remaining ?? principal, currency)
             : principal
-          : Math.min(principal, Math.max(0, Number(rawRemaining))),
-      monthlyPayment: Number(formData.get('monthlyPayment')),
+          : roundCurrency(Math.min(principal, sanitizeAmount(rawRemaining, currency)), currency),
+      monthlyPayment: sanitizeAmount(formData.get('monthlyPayment'), currency),
       nextPaymentDate: String(formData.get('nextPaymentDate') ?? ''),
       dueDate: String(formData.get('dueDate') ?? ''),
     }
@@ -297,19 +302,19 @@ export function App() {
   async function saveLoanRepayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
-    const amount = Number(formData.get('amount'))
-    if (!Number.isFinite(amount) || amount <= 0 || !repaymentLoan) return
+    const amount = sanitizeAmount(formData.get('amount'), currency)
+    if (amount <= 0 || !repaymentLoan) return
     await updateData((current) => {
       const loan = current.loans.find((item) => item.id === repaymentLoan)
-      const payment = Math.min(amount, loan?.remaining ?? 0)
-      if (!loan || payment === 0) return current
+      const payment = roundCurrency(Math.min(amount, loan?.remaining ?? 0), currency)
+      if (!loan || payment <= 0) return current
       return {
         ...current,
         loans: current.loans.map((item) =>
           item.id === repaymentLoan
             ? {
                 ...item,
-                remaining: item.remaining - payment,
+                remaining: roundCurrency(Math.max(0, item.remaining - payment), currency),
                 nextPaymentDate: addMonthToDate(item.nextPaymentDate),
               }
             : item,

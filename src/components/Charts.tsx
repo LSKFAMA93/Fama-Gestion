@@ -12,6 +12,7 @@ import {
 import { Doughnut, Line } from 'react-chartjs-2'
 import type { CurrencyCode, Transaction } from '../types/finance'
 import { CURRENCY_META, formatCurrency } from '../lib/defaults'
+import { roundCurrency, sumExpensesByCategory } from '../lib/finance'
 
 ChartJS.register(
   ArcElement,
@@ -26,24 +27,19 @@ ChartJS.register(
 
 const CHART_COLORS = ['#8057e8', '#e3b857', '#56a98a', '#ec806b', '#64a2b8']
 
-function getExpenseGroups(transactions: Transaction[]): Array<[string, number]> {
-  const grouped = transactions
-    .filter((item) => item.type === 'expense')
-    .reduce<Record<string, number>>((result, item) => {
-      if (item.splits?.length) {
-        for (const split of item.splits) {
-          result[split.category] = (result[split.category] ?? 0) + split.amount
-        }
-      } else {
-        result[item.category] = (result[item.category] ?? 0) + item.amount
-      }
-      return result
-    }, {})
+function getExpenseGroups(
+  transactions: Transaction[],
+  currency: CurrencyCode,
+): Array<[string, number]> {
+  const grouped = sumExpensesByCategory(transactions, '', currency)
 
   const sorted = Object.entries(grouped).sort((a, b) => b[1] - a[1])
   if (sorted.length <= 5) return sorted
   const visible = sorted.slice(0, 4)
-  const otherAmount = sorted.slice(4).reduce((total, [, amount]) => total + amount, 0)
+  const otherAmount = roundCurrency(
+    sorted.slice(4).reduce((total, [, amount]) => total + amount, 0),
+    currency,
+  )
   return [...visible, ['Autres', otherAmount]]
 }
 
@@ -56,8 +52,11 @@ export function CategoryChart({
   dark: boolean
   currency: CurrencyCode
 }) {
-  const entries = getExpenseGroups(transactions)
-  const total = entries.reduce((sum, [, amount]) => sum + amount, 0)
+  const entries = getExpenseGroups(transactions, currency)
+  const total = roundCurrency(
+    entries.reduce((sum, [, amount]) => sum + amount, 0),
+    currency,
+  )
   const data = {
     labels: entries.length ? entries.map(([category]) => category) : ['Aucune dépense'],
     datasets: [
@@ -113,7 +112,7 @@ export function CategoryLegend({
   transactions: Transaction[]
   currency: CurrencyCode
 }) {
-  const entries = getExpenseGroups(transactions)
+  const entries = getExpenseGroups(transactions, currency)
   if (!entries.length) return <p className="legend-empty">Vos dépenses apparaîtront ici.</p>
   return (
     <>

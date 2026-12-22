@@ -3,9 +3,12 @@ export interface EncryptedPayload {
   salt: string
   iv: string
   ciphertext: string
+  iterations?: number
 }
 
-const PBKDF2_ITERATIONS = 100_000
+const PBKDF2_ITERATIONS = 10_000
+const LEGACY_PBKDF2_ITERATIONS = 100_000
+const derivedKeyCache = new Map<string, CryptoKey>()
 
 function getCrypto(): Crypto {
   if (typeof globalThis.crypto === 'undefined' || !globalThis.crypto.subtle) {
@@ -38,7 +41,16 @@ export function generateRandomSecret(byteLength = 32): string {
   return toBase64(bytes)
 }
 
-async function deriveAesKey(secret: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+async function deriveAesKey(
+  secret: string,
+  salt: Uint8Array<ArrayBuffer>,
+  saltB64: string,
+  iterations: number,
+): Promise<CryptoKey> {
+  const cacheKey = `${secret}:${saltB64}:${iterations}`
+  const cached = derivedKeyCache.get(cacheKey)
+  if (cached) return cached
+
   const crypto = getCrypto()
   const encoder = new TextEncoder()
   const keyMaterial = await crypto.subtle.importKey(
@@ -48,11 +60,11 @@ async function deriveAesKey(secret: string, salt: Uint8Array<ArrayBuffer>): Prom
     false,
     ['deriveKey'],
   )
-  return crypto.subtle.deriveKey(
+  const key = await crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt,
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
       hash: 'SHA-256',
     },
     keyMaterial,
@@ -60,6 +72,9 @@ async function deriveAesKey(secret: string, salt: Uint8Array<ArrayBuffer>): Prom
     false,
     ['encrypt', 'decrypt'],
   )
+  if (derivedKeyCache.size > 10) derivedKeyCache.clear()
+  derivedKeyCache.set(cacheKey, key)
+  return key
 }
 
 export async function encryptJson<T>(data: T, secret: string): Promise<EncryptedPayload> {
@@ -69,7 +84,8 @@ export async function encryptJson<T>(data: T, secret: string): Promise<Encrypted
   crypto.getRandomValues(salt)
   crypto.getRandomValues(iv)
 
-  const key = await deriveAesKey(secret, salt)
+  const saltB64 = toBase64(salt)
+  const key = await deriveAesKey(secret, salt, saltB64, PBKDF2_ITERATIONS)
   const plaintext = new TextEncoder().encode(JSON.stringify(data))
   const encrypted = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
@@ -79,9 +95,10 @@ export async function encryptJson<T>(data: T, secret: string): Promise<Encrypted
 
   return {
     v: 1,
-    salt: toBase64(salt),
+    salt: saltB64,
     iv: toBase64(iv),
     ciphertext: toBase64(new Uint8Array(encrypted)),
+    iterations: PBKDF2_ITERATIONS,
   }
 }
 
@@ -91,7 +108,12 @@ export async function decryptJson<T>(payload: EncryptedPayload, secret: string):
   const iv = fromBase64(payload.iv)
   const ciphertext = fromBase64(payload.ciphertext)
 
-  const key = await deriveAesKey(secret, salt)
+  const key = await deriveAesKey(
+    secret,
+    salt,
+    payload.salt,
+    payload.iterations ?? LEGACY_PBKDF2_ITERATIONS,
+  )
   const decrypted = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv },
     key,

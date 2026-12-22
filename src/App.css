@@ -792,3 +792,85 @@
   .fab-add { right: 16px; }
   .toast-banner { max-width: calc(100vw - 32px); text-align: center; }
 }
+
+/* Phase 2: Mobile transaction cards & touch/keyboard ergonomics */
+.transaction-cards {
+  display: none;
+}
+
+.modal {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+  .table-scroll {
+    display: none;
+  }
+
+  .transaction-cards {
+    display: grid;
+    gap: 10px;
+  }
+
+  .transaction-card {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-alt, var(--surface));
+  }
+
+  .transaction-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .transaction-card-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .transaction-card-title .transaction-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .transaction-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .transaction-card-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
+  }
+
+  .transaction-card-actions button {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .theme-toggle,
+  .install-button {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+}

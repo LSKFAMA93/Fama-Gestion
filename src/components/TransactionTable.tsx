@@ -37,7 +37,71 @@ export function TransactionTable({
   }
 
   return (
-    <div className="table-scroll">
+    <>
+      <div className="transaction-cards" aria-label="Liste des transactions">
+        {items.map((item) => (
+          <article className="transaction-card" key={item.id}>
+            <div className="transaction-card-top">
+              <div className="transaction-card-title">
+                <span className={`transaction-type-icon ${item.type}`} aria-hidden="true">
+                  {item.type === 'income' ? '↙' : item.type === 'savings' ? '✳' : '↗'}
+                </span>
+                <strong className="transaction-name">{item.label}</strong>
+              </div>
+              <strong className={`amount-cell ${item.type}`}>
+                {item.type === 'income' ? '+' : '−'}
+                {formatCurrency(item.amount, currency)}
+              </strong>
+            </div>
+            <div className="transaction-card-meta">
+              {item.splits?.length ? (
+                <span
+                  className="category-tag split"
+                  title={item.splits.map((s) => `${s.category}: ${s.amount}`).join(', ')}
+                >
+                  Split ({item.splits.length})
+                </span>
+              ) : (
+                <span className={`category-tag ${item.category.toLowerCase().replaceAll('é', 'e')}`}>
+                  {item.category}
+                </span>
+              )}
+              <span className="date-cell">{accountMap.get(item.accountId) ?? 'Principal'}</span>
+              <span className="date-cell">{formatDate(item.date)}</span>
+            </div>
+            <div className="transaction-card-actions">
+              <button
+                type="button"
+                className="touch-target"
+                title="Refaire cette transaction"
+                aria-label={`Refaire ${item.label}`}
+                onClick={() => onRepeat(item)}
+              >
+                ↻
+              </button>
+              <button
+                type="button"
+                className="touch-target"
+                title="Modifier"
+                aria-label={`Modifier ${item.label}`}
+                onClick={() => onEdit(item)}
+              >
+                ↗
+              </button>
+              <button
+                type="button"
+                className="touch-target"
+                title="Supprimer"
+                aria-label={`Supprimer ${item.label}`}
+                onClick={() => onDelete(item.id)}
+              >
+                ×
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -111,5 +175,6 @@ export function TransactionTable({
         </tbody>
       </table>
     </div>
+    </>
   )
 }

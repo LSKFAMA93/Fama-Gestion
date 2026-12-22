@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { isValidIsoDate, roundCurrency } from '../lib/finance'
 import type {
   Account,
   AccountType,
@@ -80,6 +81,7 @@ export function QuickTransactionModal({
   )
   const [saveAsRule, setSaveAsRule] = useState(false)
   const [error, setError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const suggestion = useMemo(
     () => suggestCategory(label, rules, habits),
@@ -157,33 +159,50 @@ export function QuickTransactionModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    if (isSubmitting) return
+    const roundedAmount = roundCurrency(numericAmount, currency)
+    if (!Number.isFinite(numericAmount) || roundedAmount <= 0) {
       setError('Entrez un montant supérieur à 0.')
       return
     }
+    if (!isValidIsoDate(date)) {
+      setError('Entrez une date valide.')
+      return
+    }
+    if (!accountId) {
+      setError('Sélectionnez un compte.')
+      return
+    }
     const trimmedLabel = label.trim() || category
+    const roundedSplits = splits
+      .map((s) => ({ ...s, amount: roundCurrency(Number(s.amount), currency) }))
+      .filter((s) => s.amount > 0)
     if (isSplitMode) {
-      const validSplits = splits.filter((s) => s.amount > 0)
-      if (validSplits.length < 2) {
+      if (roundedSplits.length < 2) {
         setError('Un split nécessite au moins 2 lignes avec un montant positif.')
         return
       }
-      if (Math.abs(splitDelta) > 0.01) {
-        setError(`La somme des parts (${formatCurrency(splitSum, currency)}) doit égaler ${formatCurrency(numericAmount, currency)}.`)
+      const roundedSplitSum = roundCurrency(
+        roundedSplits.reduce((sum, s) => sum + s.amount, 0),
+        currency,
+      )
+      if (roundedSplitSum !== roundedAmount) {
+        setError(`La somme des parts (${formatCurrency(roundedSplitSum, currency)}) doit égaler ${formatCurrency(roundedAmount, currency)}.`)
         return
       }
     }
 
-    const finalCategory = isSplitMode ? splits[0]?.category ?? category : category
+    setError('')
+    const finalCategory = isSplitMode ? roundedSplits[0]?.category ?? category : category
     const transaction: Transaction = {
       id: initialTransaction?.id ?? crypto.randomUUID(),
       label: trimmedLabel,
       category: finalCategory,
       type,
-      amount: numericAmount,
+      amount: roundedAmount,
       date,
       accountId: accountId || localAccounts[0]?.id || 'acc-principal',
-      splits: isSplitMode ? splits.filter((s) => s.amount > 0) : undefined,
+      splits: isSplitMode ? roundedSplits : undefined,
       createdAt: initialTransaction?.createdAt ?? new Date().toISOString(),
     }
 
@@ -197,12 +216,17 @@ export function QuickTransactionModal({
           }
         : undefined
 
-    await onSave({
-      transaction,
-      newCategory: createdCategory,
-      newAccount: createdAccount,
-      newRule,
-    })
+    setIsSubmitting(true)
+    try {
+      await onSave({
+        transaction,
+        newCategory: createdCategory,
+        newAccount: createdAccount,
+        newRule,
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (

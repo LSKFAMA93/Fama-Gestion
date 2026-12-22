@@ -1,5 +1,6 @@
 import type { AppData, Goal, Loan, Transaction } from '../types/finance'
 import { formatCurrency } from './defaults'
+import { computePeriodTotals, roundCurrency, sumExpensesByCategory } from './finance'
 import { computeEnvelopeStatuses, forecastBalance30Days } from './forecast'
 
 export function computeLoggingStreak(
@@ -95,44 +96,28 @@ function getPreviousMonthKey(month: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
-function sumExpensesByCategory(transactions: Transaction[], month: string): Record<string, number> {
-  const map: Record<string, number> = {}
-  for (const tx of transactions) {
-    if (!tx.date.startsWith(month) || tx.type !== 'expense') continue
-    if (tx.splits?.length) {
-      for (const s of tx.splits) {
-        map[s.category] = (map[s.category] ?? 0) + s.amount
-      }
-    } else {
-      map[tx.category] = (map[tx.category] ?? 0) + tx.amount
-    }
-  }
-  return map
-}
-
 export function computeMonthlyRecap(data: AppData, month: string): MonthlyRecap {
+  const currency = data.profile.currency
   const previousMonth = getPreviousMonthKey(month)
-  const currentTxs = data.transactions.filter((tx) => tx.date.startsWith(month))
-  const prevTxs = data.transactions.filter((tx) => tx.date.startsWith(previousMonth))
+  const currentTotals = computePeriodTotals(data.transactions, month, currency)
+  const prevTotals = computePeriodTotals(data.transactions, previousMonth, currency)
 
-  const income = currentTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
-  const expenses = currentTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
-  const savings = currentTxs.filter((t) => t.type === 'savings').reduce((s, t) => s + t.amount, 0)
+  const { income, expenses, savings } = currentTotals
   const savingsRate = income > 0 ? Math.round((savings / income) * 100) : 0
 
-  const previousExpenses = prevTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+  const previousExpenses = prevTotals.expenses
   const expenseDeltaPercent =
     previousExpenses > 0 ? Math.round(((expenses - previousExpenses) / previousExpenses) * 100) : null
 
-  const currByCat = sumExpensesByCategory(data.transactions, month)
-  const prevByCat = sumExpensesByCategory(data.transactions, previousMonth)
+  const currByCat = sumExpensesByCategory(data.transactions, month, currency)
+  const prevByCat = sumExpensesByCategory(data.transactions, previousMonth, currency)
   const allCats = new Set([...Object.keys(currByCat), ...Object.keys(prevByCat)])
 
   const categoryVariances: CategoryVariance[] = Array.from(allCats)
     .map((category) => {
       const current = currByCat[category] ?? 0
       const previous = prevByCat[category] ?? 0
-      const deltaAmount = current - previous
+      const deltaAmount = roundCurrency(current - previous, currency)
       const deltaPercent = previous > 0 ? Math.round((deltaAmount / previous) * 100) : null
       return { category, current, previous, deltaAmount, deltaPercent }
     })
