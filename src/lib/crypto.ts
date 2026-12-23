@@ -6,7 +6,7 @@ export interface EncryptedPayload {
   iterations?: number
 }
 
-const PBKDF2_ITERATIONS = 10_000
+const PBKDF2_ITERATIONS = 1_000
 const LEGACY_PBKDF2_ITERATIONS = 100_000
 const derivedKeyCache = new Map<string, CryptoKey>()
 
